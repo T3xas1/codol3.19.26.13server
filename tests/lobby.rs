@@ -80,3 +80,61 @@ fn rejects_invalid_duplicate_and_out_of_order_commands() {
     assert_eq!(next_alpha.ask("QUIT"), "BYE");
     server.join().unwrap();
 }
+
+#[test]
+fn shop_categories_filter_without_affecting_lobby() {
+    let (address, server) = server(2);
+    assert_eq!(
+        Client::connect(address).ask("SHOP all"),
+        "ERR JOIN_REQUIRED"
+    );
+    let mut client = Client::connect(address);
+    assert_eq!(client.ask("JOIN Alpha"), format!("JOINED {LOBBY_NAME}"));
+    let all = client.ask("SHOP all");
+    assert_eq!(all.split_whitespace().count(), 5);
+    for (category, product) in [
+        ("hot", "badge:hot:星形徽章:25"),
+        ("new", "banner:new:风帆旗帜:40"),
+        ("pvp", "marker:pvp:蓝队标记:60"),
+        ("pve", "lamp:pve:营地灯牌:80"),
+    ] {
+        assert!(all.split_whitespace().any(|item| item == product));
+        assert_eq!(
+            client.ask(&format!("SHOP {category}")),
+            format!("PRODUCTS {product}")
+        );
+    }
+    assert_eq!(client.ask("SHOP unknown"), "ERR INVALID_CATEGORY");
+    assert_eq!(client.ask("LIST"), "MEMBERS Alpha");
+    assert_eq!(client.ask("QUIT"), "BYE");
+    server.join().unwrap();
+}
+
+#[test]
+fn purchase_is_atomic_and_inventory_belongs_to_connection() {
+    let (address, server) = server(3);
+    let mut alpha = Client::connect(address);
+    assert_eq!(alpha.ask("JOIN Alpha"), format!("JOINED {LOBBY_NAME}"));
+    assert_eq!(alpha.ask("BALANCE"), "BALANCE 100");
+    assert_eq!(alpha.ask("INVENTORY"), "INVENTORY EMPTY");
+    assert_eq!(alpha.ask("BUY badge"), "BOUGHT badge 75");
+    assert_eq!(alpha.ask("BUY badge"), "BOUGHT badge 50");
+    assert_eq!(alpha.ask("INVENTORY"), "INVENTORY badge:2");
+    assert_eq!(alpha.ask("BUY lamp"), "ERR INSUFFICIENT_FUNDS");
+    assert_eq!(alpha.ask("BUY missing"), "ERR UNKNOWN_PRODUCT");
+    assert_eq!(alpha.ask("BALANCE"), "BALANCE 50");
+    assert_eq!(alpha.ask("INVENTORY"), "INVENTORY badge:2");
+
+    let mut bravo = Client::connect(address);
+    assert_eq!(bravo.ask("JOIN Bravo"), format!("JOINED {LOBBY_NAME}"));
+    assert_eq!(bravo.ask("BALANCE"), "BALANCE 100");
+    assert_eq!(bravo.ask("INVENTORY"), "INVENTORY EMPTY");
+    assert_eq!(bravo.ask("QUIT"), "BYE");
+    assert_eq!(alpha.ask("QUIT"), "BYE");
+    let mut alpha = Client::connect(address);
+    assert_eq!(alpha.ask("JOIN Alpha"), format!("JOINED {LOBBY_NAME}"));
+    assert_eq!(alpha.ask("BALANCE"), "BALANCE 100");
+    assert_eq!(alpha.ask("INVENTORY"), "INVENTORY EMPTY");
+    assert_eq!(alpha.ask("QUIT"), "BYE");
+    server.join().unwrap();
+}

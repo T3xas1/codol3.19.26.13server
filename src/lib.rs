@@ -1,3 +1,5 @@
+mod shop;
+
 use std::collections::BTreeSet;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -92,6 +94,7 @@ pub fn serve_client(stream: TcpStream, lobby: &Lobby) -> io::Result<()> {
     };
 
     writeln!(writer, "JOINED {LOBBY_NAME}")?;
+    let mut shop = shop::Shop::default();
     while let Some(command) = next_command(&mut reader)? {
         match command.as_str() {
             "LIST" => writeln!(writer, "MEMBERS {}", lobby.roster())?,
@@ -99,7 +102,10 @@ pub fn serve_client(stream: TcpStream, lobby: &Lobby) -> io::Result<()> {
                 drop(member);
                 return writeln!(writer, "BYE");
             }
-            _ => writeln!(writer, "ERR UNKNOWN_COMMAND")?,
+            _ => match shop.reply(&command) {
+                Some(reply) => writeln!(writer, "{reply}")?,
+                None => writeln!(writer, "ERR UNKNOWN_COMMAND")?,
+            },
         }
     }
     Ok(())

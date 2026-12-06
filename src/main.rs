@@ -54,12 +54,35 @@ fn run_client(name: &str) -> io::Result<()> {
     };
     println!("已进入：{lobby}");
     show_members(&mut stream, &mut reader)?;
-    println!("按回车刷新成员，输入 q 后回车退出。");
+    show_help();
     for line in io::stdin().lock().lines() {
-        match line?.trim() {
-            "" => show_members(&mut stream, &mut reader)?,
-            "q" => break,
-            _ => println!("按回车刷新成员，输入 q 后回车退出。"),
+        let line = line?;
+        let mut words = line.split_whitespace();
+        match (words.next(), words.next(), words.next()) {
+            (None, None, None) => show_members(&mut stream, &mut reader)?,
+            (Some("q"), None, None) => break,
+            (Some("shop"), category, None) => {
+                let category = category.unwrap_or("all");
+                if matches!(category, "all" | "hot" | "new" | "pvp" | "pve") {
+                    show_shop_reply(&request(
+                        &mut stream,
+                        &mut reader,
+                        &format!("SHOP {category}"),
+                    )?);
+                } else {
+                    println!("未知分类：可选 all、hot、new、pvp、pve。");
+                }
+            }
+            (Some("buy"), Some(id), None) if id.len() <= 32 => {
+                show_shop_reply(&request(&mut stream, &mut reader, &format!("BUY {id}"))?);
+            }
+            (Some("inventory"), None, None) => {
+                show_shop_reply(&request(&mut stream, &mut reader, "INVENTORY")?);
+            }
+            (Some("balance"), None, None) => {
+                show_shop_reply(&request(&mut stream, &mut reader, "BALANCE")?);
+            }
+            _ => show_help(),
         }
     }
     if request(&mut stream, &mut reader, "QUIT")? != "BYE" {
@@ -70,6 +93,39 @@ fn run_client(name: &str) -> io::Result<()> {
     }
     println!("已离开大厅。");
     Ok(())
+}
+
+fn show_help() {
+    println!("回车：刷新成员 | shop [hot|new|pvp|pve]：商城 | buy <编号>：购买");
+    println!("inventory：仓库 | balance：余额 | q：退出");
+}
+
+fn show_shop_reply(response: &str) {
+    if let Some(products) = response.strip_prefix("PRODUCTS ") {
+        println!("商城商品（编号 / 分类 / 名称 / 价格）：");
+        for product in products.split_whitespace() {
+            println!("  {}", product.replace(':', " / "));
+        }
+    } else if let Some(receipt) = response.strip_prefix("BOUGHT ") {
+        if let Some((id, balance)) = receipt.split_once(' ') {
+            println!("已购买 {id}，剩余 {balance} 演示币。");
+        }
+    } else if let Some(balance) = response.strip_prefix("BALANCE ") {
+        println!("余额：{balance} 演示币");
+    } else if let Some(items) = response.strip_prefix("INVENTORY ") {
+        if items == "EMPTY" {
+            println!("仓库为空。");
+        } else {
+            println!("仓库（编号:数量）：{items}");
+        }
+    } else {
+        match response {
+            "ERR INSUFFICIENT_FUNDS" => println!("余额不足，未扣款或发货。"),
+            "ERR UNKNOWN_PRODUCT" => println!("商品不存在，未扣款或发货。"),
+            "ERR INVENTORY_FULL" => println!("仓库已满，未扣款或发货。"),
+            _ => println!("商城请求未成功。"),
+        }
+    }
 }
 
 fn request(stream: &mut TcpStream, reader: &mut impl BufRead, command: &str) -> io::Result<String> {
