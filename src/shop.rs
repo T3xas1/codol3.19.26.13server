@@ -34,9 +34,17 @@ const CATALOG: &[Product] = &[
     },
 ];
 
+const ARMORY_COST: u32 = 20;
+const ARMORY_REWARDS: &[(&str, &str)] = &[
+    ("armory_emblem", "铜色纪念章"),
+    ("armory_pennant", "演习三角旗"),
+    ("armory_charm", "星空挂饰"),
+];
+
 pub(crate) struct Shop {
     balance: u32,
     inventory: BTreeMap<&'static str, u32>,
+    next_reward: usize,
 }
 
 impl Default for Shop {
@@ -44,6 +52,7 @@ impl Default for Shop {
         Self {
             balance: 100,
             inventory: BTreeMap::new(),
+            next_reward: 0,
         }
     }
 }
@@ -69,6 +78,20 @@ impl Shop {
             });
         }
         match command {
+            "ARMORY" => {
+                let (id, name) = ARMORY_REWARDS[self.next_reward];
+                Some(format!("ARMORY {id} {name} {ARMORY_COST}"))
+            }
+            "OPEN" => {
+                let (id, name) = ARMORY_REWARDS[self.next_reward];
+                Some(match self.acquire(id, ARMORY_COST) {
+                    Ok(()) => {
+                        self.next_reward = (self.next_reward + 1) % ARMORY_REWARDS.len();
+                        format!("OPENED {id} {name} {}", self.balance)
+                    }
+                    Err(reason) => format!("ERR {reason}"),
+                })
+            }
             "BALANCE" => Some(format!("BALANCE {}", self.balance)),
             "INVENTORY" if self.inventory.is_empty() => Some("INVENTORY EMPTY".into()),
             "INVENTORY" => {
@@ -89,19 +112,23 @@ impl Shop {
             .iter()
             .find(|p| p.id == id)
             .ok_or("UNKNOWN_PRODUCT")?;
+        self.acquire(product.id, product.price)
+    }
+
+    fn acquire(&mut self, id: &'static str, price: u32) -> Result<(), &'static str> {
         let balance = self
             .balance
-            .checked_sub(product.price)
+            .checked_sub(price)
             .ok_or("INSUFFICIENT_FUNDS")?;
         let count = self
             .inventory
-            .get(product.id)
+            .get(id)
             .copied()
             .unwrap_or(0)
             .checked_add(1)
             .ok_or("INVENTORY_FULL")?;
 
-        self.inventory.insert(product.id, count);
+        self.inventory.insert(id, count);
         self.balance = balance;
         Ok(())
     }

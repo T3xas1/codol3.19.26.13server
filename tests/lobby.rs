@@ -138,3 +138,44 @@ fn purchase_is_atomic_and_inventory_belongs_to_connection() {
     assert_eq!(alpha.ask("QUIT"), "BYE");
     server.join().unwrap();
 }
+
+#[test]
+fn armory_previews_and_cycles_rewards_without_charging_on_failure() {
+    let (address, server) = server(4);
+    assert_eq!(Client::connect(address).ask("OPEN"), "ERR JOIN_REQUIRED");
+    let mut alpha = Client::connect(address);
+    assert_eq!(alpha.ask("JOIN Alpha"), format!("JOINED {LOBBY_NAME}"));
+    for (id, name, remaining) in [
+        ("armory_emblem", "铜色纪念章", 80),
+        ("armory_pennant", "演习三角旗", 60),
+        ("armory_charm", "星空挂饰", 40),
+        ("armory_emblem", "铜色纪念章", 20),
+        ("armory_pennant", "演习三角旗", 0),
+    ] {
+        let preview = format!("ARMORY {id} {name} 20");
+        assert_eq!(alpha.ask("ARMORY"), preview);
+        assert_eq!(alpha.ask("ARMORY"), preview);
+        assert_eq!(alpha.ask("BALANCE"), format!("BALANCE {}", remaining + 20));
+        assert_eq!(alpha.ask("OPEN"), format!("OPENED {id} {name} {remaining}"));
+    }
+    let inventory = "INVENTORY armory_charm:1 armory_emblem:2 armory_pennant:2";
+    assert_eq!(alpha.ask("INVENTORY"), inventory);
+    assert_eq!(alpha.ask("OPEN"), "ERR INSUFFICIENT_FUNDS");
+    assert_eq!(alpha.ask("BALANCE"), "BALANCE 0");
+    assert_eq!(alpha.ask("INVENTORY"), inventory);
+    assert_eq!(alpha.ask("ARMORY"), "ARMORY armory_charm 星空挂饰 20");
+
+    let mut bravo = Client::connect(address);
+    assert_eq!(bravo.ask("JOIN Bravo"), format!("JOINED {LOBBY_NAME}"));
+    assert_eq!(bravo.ask("ARMORY"), "ARMORY armory_emblem 铜色纪念章 20");
+    assert_eq!(bravo.ask("INVENTORY"), "INVENTORY EMPTY");
+    assert_eq!(bravo.ask("QUIT"), "BYE");
+    assert_eq!(alpha.ask("QUIT"), "BYE");
+    let mut alpha = Client::connect(address);
+    assert_eq!(alpha.ask("JOIN Alpha"), format!("JOINED {LOBBY_NAME}"));
+    assert_eq!(alpha.ask("ARMORY"), "ARMORY armory_emblem 铜色纪念章 20");
+    assert_eq!(alpha.ask("BALANCE"), "BALANCE 100");
+    assert_eq!(alpha.ask("INVENTORY"), "INVENTORY EMPTY");
+    assert_eq!(alpha.ask("QUIT"), "BYE");
+    server.join().unwrap();
+}
