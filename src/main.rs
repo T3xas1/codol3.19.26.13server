@@ -82,6 +82,12 @@ fn run_client(name: &str) -> io::Result<()> {
             (Some("balance"), None, None) => {
                 show_shop_reply(&request(&mut stream, &mut reader, "BALANCE")?);
             }
+            (Some("armory"), None, None) => {
+                show_shop_reply(&request(&mut stream, &mut reader, "ARMORY")?);
+            }
+            (Some("open"), None, None) => {
+                show_shop_reply(&request(&mut stream, &mut reader, "OPEN")?);
+            }
             _ => show_help(),
         }
     }
@@ -98,6 +104,7 @@ fn run_client(name: &str) -> io::Result<()> {
 fn show_help() {
     println!("回车：刷新成员 | shop [hot|new|pvp|pve]：商城 | buy <编号>：购买");
     println!("inventory：仓库 | balance：余额 | q：退出");
+    println!("armory：预览军火基地奖励 | open：领取奖励");
 }
 
 fn show_shop_reply(response: &str) {
@@ -109,6 +116,17 @@ fn show_shop_reply(response: &str) {
     } else if let Some(receipt) = response.strip_prefix("BOUGHT ") {
         if let Some((id, balance)) = receipt.split_once(' ') {
             println!("已购买 {id}，剩余 {balance} 演示币。");
+        }
+    } else if let Some(preview) = response.strip_prefix("ARMORY ") {
+        let mut fields = preview.split_whitespace();
+        if let (Some(id), Some(name), Some(cost)) = (fields.next(), fields.next(), fields.next()) {
+            println!("下一件奖励：{name}（{id}），领取需 {cost} 演示币。");
+        }
+    } else if let Some(reward) = response.strip_prefix("OPENED ") {
+        let mut fields = reward.split_whitespace();
+        if let (Some(id), Some(name), Some(balance)) = (fields.next(), fields.next(), fields.next())
+        {
+            println!("已领取 {name}（{id}），已入库，剩余 {balance} 演示币。");
         }
     } else if let Some(balance) = response.strip_prefix("BALANCE ") {
         println!("余额：{balance} 演示币");
